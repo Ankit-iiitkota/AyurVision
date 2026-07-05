@@ -23,23 +23,39 @@ function PatientAnalysis() {
     const apiUrl = `${cleanBaseUrl}/api/uploadImage/analysis`;
 
     try {
+      const storedUser = localStorage.getItem('user');
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+      const userId = parsedUser?._id || parsedUser?.id;
+      if (!userId) {
+        throw new Error('No logged-in user found. Please login first.');
+      }
+
+      const token = localStorage.getItem('token');
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ userId: "678b9b784ac00cae0fdc20ce" })
+        body: JSON.stringify({ userId })
       });
       
       if (!response.ok) {
         throw new Error(`Server error: ${response.status} ${response.statusText}`);
       }
 
-      // const data = await response.json();
-      
-      // Directly set the content from the API response
-      console.log(response);
-      // setPatientData(data.response.choices[0].message.content);
+      const data = await response.json();
+      console.log('analysis API response', data);
+      if (!data.success) {
+        throw new Error(data.message || 'Analysis failed');
+      }
+
+      // Prefer parsed JSON returned by backend; otherwise fall back to raw string
+      if (data.parsed && typeof data.parsed === 'object') {
+        setPatientData(prev => ({ ...prev, ...data.parsed }));
+      } else if (data.raw) {
+        setPatientData(prev => ({ ...prev, info: data.raw }));
+      }
     } catch (err) {
       console.error("Error fetching report:", err);
       setError(`Failed to load patient analysis: ${err.message}`);

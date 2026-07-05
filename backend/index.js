@@ -5,15 +5,26 @@ const path = require('path');
 const cookieParser = require("cookie-parser");
 const cors = require('cors');
 const app = express();
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 app.use(cors({
-    origin: "*",
+    origin: FRONTEND_URL,
     methods: ["GET", "POST", "PUT", "DELETE"],
-    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: false,
 }));
 
 app.use(express.json());
 app.use(cookieParser());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Handle malformed JSON body errors from express.json()
+app.use((err, req, res, next) => {
+    if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+        console.error('Bad JSON received:', err.message);
+        return res.status(400).json({ success: false, message: 'Invalid JSON payload' });
+    }
+    next();
+});
 
 require("dotenv").config();
 const PORT = process.env.PORT || 5000
@@ -47,4 +58,14 @@ app.use((err, req, res, next) => {
 });
 app.listen(PORT, ()=>{
     console.log(`Server is running at Port no. ${PORT}`)
+});
+
+// Global error handlers
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+    console.error('Uncaught Exception:', err);
+    // Optionally exit process in production
 });

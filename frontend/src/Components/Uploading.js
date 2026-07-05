@@ -8,6 +8,7 @@ function Uploading() {
   const [stream, setStream] = useState(null);
   const [showCanvas, setShowCanvas] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -80,17 +81,30 @@ function Uploading() {
         // Create FormData
         const formData = new FormData();
         formData.append('file', blob, 'photo.png'); // Changed from 'photo' to 'file' to match server expectation
-        formData.append('userId', "678b9b784ac00cae0fdc20ce");
+        const storedUser = localStorage.getItem('user');
+        const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+        const userId = parsedUser?._id || parsedUser?.id;
+        if (!userId) {
+          throw new Error('No logged-in user found. Please login first.');
+        }
+        formData.append('userId', userId);
 
-        // Using hardcoded URL for testing - replace with your actual backend URL
+        const rawBaseUrl = process.env.REACT_APP_BASE_URL || 'http://localhost:5000';
+        const backendUrl = rawBaseUrl.trim().replace(/;+$/, '');
+        const token = localStorage.getItem('token');
         const response = await axios.post(
-          'http://localhost:5000/api/uploadImage/upload',  // Replace with your actual backend URL
+          `${backendUrl}/api/uploadImage/upload`,
           formData,
           {
             headers: {
               'Content-Type': 'multipart/form-data',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
-            timeout: 30000,
+            timeout: 60000,
+            onUploadProgress: (progressEvent) => {
+              const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+              setUploadProgress(percentCompleted);
+            }
           }
         );
 
@@ -121,6 +135,7 @@ function Uploading() {
         alert(errorMessage);
       } finally {
         setIsUploading(false);
+          setUploadProgress(0);
       }
     }
   };

@@ -3,9 +3,10 @@ const Patient = require("../models/patientModel");
 const cloudinary = require("cloudinary").v2;
 const multer = require('multer');
 const path = require('path');
+const fs = require('fs');
 require("dotenv").config();
 const {cloudinaryConnect} = require("../utils/cloudinary");
-cloudinaryConnect();
+cloudinaryConnect();        
 
 // Configure multer for file storage
 const storage = multer.diskStorage({
@@ -58,8 +59,23 @@ exports.uploadImage = async(req, res) => {
             const response = await uploadFileToCloudinary(req.file.path, "UserImages");
             console.log("Cloudinary response:", response);
 
+            // Remove local file after successful upload
+            try {
+                if (req.file && req.file.path && fs.existsSync(req.file.path)) {
+                    fs.unlinkSync(req.file.path);
+                }
+            } catch (unlinkErr) {
+                console.warn('Failed to delete local upload:', unlinkErr.message);
+            }
+
+            // Determine user id from authenticated request (req.user) or fallback to body.userId
+            const userId = (req.user && req.user.id) ? req.user.id : req.body.userId;
+
+            console.log("Body:", req.body);
+            console.log("Resolved User ID:", userId);
+
             const updatedUser = await Patient.findByIdAndUpdate(
-                req.body.userId,
+                userId,
                 { image: response.secure_url },
                 { new: true }
             );
@@ -86,3 +102,4 @@ exports.uploadImage = async(req, res) => {
         }
     });
 };
+

@@ -80,59 +80,68 @@ exports.requestOTP = async (req, res) => {
   };
   
 
-// Signup Controller (Step 2: Verify OTP and Register Patient)
+// Signup Controller (Step 2: Register Patient)
 exports.signup = async (req, res) => {
-  const { name, email, password, phone, gender, age, otp } = req.body;
+  const { name, email, password, phone, gender, age, otp, role } = req.body;
 
   try {
-    // Check if OTP exists in the database
-    const otpRecord = await OTP.findOne({ email });
-    if (!otpRecord) {
-      return res.status(400).json({ message: 'OTP not found for this email' });
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email, and password are required.' });
     }
 
-    // Check if OTP has expired
-    if (new Date() > otpRecord.expiresAt) {
-      await OTP.deleteOne({ email }); // Delete expired OTP
-      return res.status(400).json({ message: 'OTP has expired' });
+    if (otp) {
+      const otpRecord = await OTP.findOne({ email });
+      if (!otpRecord) {
+        return res.status(400).json({ message: 'OTP not found for this email' });
+      }
+
+      if (new Date() > otpRecord.expiresAt) {
+        await OTP.deleteOne({ email });
+        return res.status(400).json({ message: 'OTP has expired' });
+      }
+
+      if (otpRecord.otp !== otp) {
+        return res.status(400).json({ message: 'Invalid OTP' });
+      }
     }
 
-    // Check if OTP is correct
-    if (otpRecord.otp !== otp) {
-      return res.status(400).json({ message: 'Invalid OTP' });
-    }
-
-    // OTP is correct, proceed with registration
     const existingPatient = await Patient.findOne({ email });
     if (existingPatient) {
       return res.status(400).json({ message: 'Patient already exists' });
     }
 
-    // Create a new patient
-    const patient = new Patient({ name, email, password, phone, gender, age});
+    const patient = new Patient({
+      name,
+      email,
+      password,
+      phone,
+      gender,
+      age,
+      role: role || 'patient',
+    });
     await patient.save();
 
-    // Generate JWT token
     const token = jwt.sign({ id: patient._id }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
-    // Send JWT token in cookie
     res.cookie('token', token, {
-      httpOnly: true,        // Helps prevent XSS attacks
-      secure: process.env.NODE_ENV === 'production', // Only set cookie over HTTPS in production
-      sameSite: 'Strict',    // Cookie is sent only for same-site requests
-      maxAge: 3600000        // 1 hour expiration
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'Strict',
+      maxAge: 3600000,
     });
 
-    // Clear OTP from database (it's no longer needed)
-    await OTP.deleteOne({ email });
+    if (otp) {
+      await OTP.deleteOne({ email });
+    }
 
     res.status(201).json({
       message: 'User registered successfully',
+      token,
       patient: {
         id: patient._id,
         name: patient.name,
-        email: patient.email
-      }
+        email: patient.email,
+      },
     });
   } catch (err) {
     console.error(err);
@@ -175,6 +184,7 @@ exports.login = async (req, res) => {
 
     res.status(200).json({
       message: 'Login successful',
+      token,
       patient: {
         id: patient._id,
         name: patient.name,

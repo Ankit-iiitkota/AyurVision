@@ -8,14 +8,15 @@ require("dotenv").config();
 // import { json } from "stream/consumers";
 
 // Configuration for OpenAI and server
-const endpoint = "https://models.inference.ai.azure.com";
-const modelName = "gpt-4o";
-// const upload = multer({ dest: "uploads/" }); // Middleware to handle image uploads
-// const app = express();
-// const PORT = 3000;
-const token = process.env.TOKEN;
-// Initialize OpenAI client
-const client = new OpenAI({ baseURL: endpoint, apiKey: token });
+const endpoint = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+const modelName = process.env.OPENAI_MODEL || "gpt-4o";
+const token = process.env.OPENAI_API_KEY || process.env.TOKEN;
+
+// Initialize OpenAI client (if token is provided)
+let client = null;
+if (token) {
+  client = new OpenAI({ baseURL: endpoint, apiKey: token });
+}
 
 // Define the GET route
 // app.get("/", (req, res) => {
@@ -35,9 +36,17 @@ const client = new OpenAI({ baseURL: endpoint, apiKey: token });
 
 exports.analysisCon = async(req, res)=>{
     try{
-        const {userId} = req.body
+        const userId = (req.user && req.user.id) ? req.user.id : req.body.userId;
+        if (!userId) return res.status(400).json({ message: 'No user specified for analysis' });
+
         const foundUser = await Patient.findById(userId);
+        if (!foundUser) return res.status(404).json({ message: 'User not found' });
         const imagePath = foundUser.image;
+        if (!imagePath) return res.status(400).json({ message: 'No image available for analysis' });
+
+        if (!client) {
+          return res.status(500).json({ message: 'AI service is not configured. Missing API key.' });
+        }
         // const imageFormat = path.extname(req.file.originalname).slice(1); // Get file extension
 
     // Read and encode the image
@@ -66,26 +75,26 @@ exports.analysisCon = async(req, res)=>{
     // Cleanup uploaded file
     // fs.unlinkSync(imagePath);
 
-    // Send OpenAI response back to the user
-    res.send(`
-      <h1>Image Analysis Result</h1>
-      <pre>${response.choices[0].message.content}</pre>
-      <a href="/">Analyze another image</a>
-    `);
-     console.log(response.choices[0].message.content);
-    let analysisResult;
-    let final_res;
+    const rawContent = response.choices && response.choices[0] && response.choices[0].message && response.choices[0].message.content ? response.choices[0].message.content : null;
+    console.log('AI raw response:', rawContent);
+
+    let parsed = null;
     try {
-      analysisResult = JSON.parse(response.choices[0].message.content);
-      final_res = analysisResult["causes"];
+      parsed = rawContent ? JSON.parse(rawContent) : null;
     } catch (err) {
-      console.error("Error parsing JSON:", err);
-      analysisResult = { error: "Unable to parse response into JSON format" };
+      parsed = { parseError: 'Unable to parse AI response as JSON', raw: rawContent };
     }
+
+    // Return structured JSON to frontend
+    return res.status(200).json({
+      success: true,
+      raw: rawContent,
+      parsed,
+    });
     }
     catch(error){
         console.error("Error processing image:", error);
-        return res.status(500).send("An error occurred while processing your request.");
+        return res.status(500).json({ message: 'An error occurred while processing your request.', error: error.message });
     }
 }
 // app.post("/analyze", upload.single("image"), async (req, res) => {
